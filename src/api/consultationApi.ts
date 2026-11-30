@@ -111,12 +111,13 @@ export const consultationApi = {
   },
 
   /**
-   * Lấy danh sách chuyên gia nổi bật / đề xuất trang chủ
-   * GET /api/v1/experts/featured?count=6
+   * Lấy danh sách chuyên gia nổi bật / đề xuất theo cấu hình Admin trên Backend
+   * GET /api/v1/experts/featured (không ép cứng count để BE tự áp dụng TopFeaturedExpertsLimit của Admin)
    */
-  async getFeaturedExperts(count = 6): Promise<ExpertListItemResponse[]> {
+  async getFeaturedExperts(count?: number): Promise<ExpertListItemResponse[]> {
+    const query = typeof count === 'number' && count > 0 ? `?count=${count}` : '';
     const res = await apiClient.get<ApiResponse<ExpertListItemResponse[]>>(
-      `/api/v1/experts/featured?count=${count}`
+      `/api/v1/experts/featured${query}`
     );
     const items = unwrap(res, 'Không thể tải danh sách chuyên gia nổi bật.');
     if (Array.isArray(items) && items.length > 0) {

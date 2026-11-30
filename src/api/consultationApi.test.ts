@@ -71,6 +71,17 @@ describe('consultationApi', () => {
       expect(res).toEqual(mockList);
     });
 
+    it('getFeaturedExperts without count calls GET /api/v1/experts/featured so BE applies Admin TopFeaturedExpertsLimit', async () => {
+      const mockList = [{ id: 'exp-1', userId: 'u-1', fullName: 'Chuyên gia Đề xuất' }];
+      mockGet.mockResolvedValueOnce({
+        data: { success: true, data: mockList },
+      });
+
+      const res = await consultationApi.getFeaturedExperts();
+      expect(mockGet).toHaveBeenCalledWith('/api/v1/experts/featured');
+      expect(res).toEqual(mockList);
+    });
+
     it('getExpertDetail calls GET /api/v1/experts/{id}', async () => {
       const mockDetail = { id: 'exp-1', fullName: 'Chuyên gia A', rating: 4.9 };
       mockGet.mockResolvedValueOnce({

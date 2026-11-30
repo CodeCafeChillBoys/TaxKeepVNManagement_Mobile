@@ -154,10 +154,19 @@ export interface ExpertSearchQueryParameters {
   size?: number;
 }
 
+export interface ExpertSearchSuggestionDto {
+  message: string;
+  suggestRelaxRating: boolean;
+  suggestExpandPriceRange: boolean;
+  suggestExpandTimeFilter: boolean;
+  aiAssistantCtaUrl?: string | null;
+  requestSupportCtaUrl?: string | null;
+}
+
 export interface ExpertSearchResultDto {
   items: ExpertListItemResponse[];
   pagination: PaginationMeta;
-  suggestion?: any;
+  suggestion?: ExpertSearchSuggestionDto | null;
 }
 
 export interface BookingPreviewRequest {

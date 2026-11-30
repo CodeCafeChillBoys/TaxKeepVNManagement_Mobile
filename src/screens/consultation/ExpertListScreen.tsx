@@ -38,7 +38,6 @@ import type {
 import { formatVnd, formatVietnameseDate, isValidAvatarUrl } from '../../types/consultation';
 import { toFriendlyErrorMessage } from '../../utils/friendlyError';
 import {
-  DEFAULT_FEATURED_COUNT,
   DEFAULT_SORT_OPTIONS,
   buildFeaturedListSignature,
   formatExpertRatingDisplay,
@@ -687,6 +686,10 @@ export const ExpertListScreen: React.FC = () => {
   const [specializations, setSpecializations] = useState<SpecializationDto[]>([]);
   const [featuredExperts, setFeaturedExperts] = useState<ExpertListItemResponse[]>([]);
   const [experts, setExperts] = useState<ExpertListItemResponse[]>([]);
+  const [searchSuggestion, setSearchSuggestion] = useState<
+    import('../../types/consultation').ExpertSearchSuggestionDto | null
+  >(null);
+  const [totalItemsCount, setTotalItemsCount] = useState<number>(0);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -694,15 +697,6 @@ export const ExpertListScreen: React.FC = () => {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-
-  const isCurrentUserExpert = useMemo(() => {
-    const role = String(currentUser?.role || '').toLowerCase();
-    return role === 'expert' || role.includes('expert');
-  }, [currentUser?.role]);
-
-  const featuredFetchCount = isCurrentUserExpert
-    ? DEFAULT_FEATURED_COUNT + 1
-    : DEFAULT_FEATURED_COUNT;
 
   // Hàm xác định xem chuyên gia có phải là chính bản thân người dùng đang đăng nhập hay không
   const isSelfExpert = useCallback(
@@ -715,21 +709,18 @@ export const ExpertListScreen: React.FC = () => {
     return experts.filter((e) => !isSelfExpert(e));
   }, [experts, isSelfExpert]);
 
+  // Giữ nguyên số lượng chuyên gia đề xuất trả về từ GET /api/v1/experts/featured theo cấu hình TopFeaturedExpertsLimit của Admin
   const displayedFeatured = useMemo(() => {
-    return selectDisplayedFeaturedExperts(
-      featuredExperts,
-      currentUser,
-      DEFAULT_FEATURED_COUNT
-    );
+    return selectDisplayedFeaturedExperts(featuredExperts, currentUser);
   }, [featuredExperts, currentUser]);
 
-  // Tải danh mục lĩnh vực, chuyên gia đề xuất (chuẩn cấu hình Admin trên BE) & cấu hình sắp xếp hệ thống
+  // Tải danh mục lĩnh vực, chuyên gia đề xuất (theo cấu hình Admin trên BE) & cấu hình sắp xếp hệ thống
   const loadMetadataAndFeatured = useCallback(async () => {
     const seq = ++metadataSeqRef.current;
     try {
       const [specsRes, featuredRes, sortConfigRes] = await Promise.allSettled([
         consultationApi.getSpecializations(true),
-        consultationApi.getFeaturedExperts(featuredFetchCount),
+        consultationApi.getFeaturedExperts(),
         consultationApi.getExpertSortOptions(),
       ]);
       if (!isMountedRef.current || seq !== metadataSeqRef.current) return;
@@ -759,7 +750,7 @@ export const ExpertListScreen: React.FC = () => {
         console.warn('Load specs/featured/sortConfig error:', e);
       }
     }
-  }, [featuredFetchCount]);
+  }, []);
 
   // Fetch danh sách chuyên gia
   const fetchExperts = useCallback(
@@ -786,6 +777,11 @@ export const ExpertListScreen: React.FC = () => {
 
         if (pageNum === 1) {
           setExperts(result.items);
+          setSearchSuggestion(result.suggestion ?? null);
+          const selfRemovedOnFirstPage = result.items.length - result.items.filter((e) => !isSelfExpert(e)).length;
+          setTotalItemsCount(
+            Math.max(0, (result.pagination?.totalItems ?? result.items.length) - selfRemovedOnFirstPage)
+          );
           // Nếu API /experts/featured lỗi tạm thời, fallback từ trang 1 danh sách mặc định (BE dùng cùng cấu hình Admin)
           const isDefaultUnfilteredView =
             !debouncedKeyword &&
@@ -793,7 +789,7 @@ export const ExpertListScreen: React.FC = () => {
             timeFilter === 'All' &&
             userSelectedSortBy === null;
           if (featuredLoadFailedRef.current && isDefaultUnfilteredView) {
-            setFeaturedExperts(result.items.slice(0, featuredFetchCount));
+            setFeaturedExperts(result.items);
           }
         } else {
           setExperts((prev) => [...prev, ...result.items]);
@@ -814,7 +810,7 @@ export const ExpertListScreen: React.FC = () => {
         }
       }
     },
-    [debouncedKeyword, selectedSpecId, timeFilter, userSelectedSortBy, featuredFetchCount]
+    [debouncedKeyword, selectedSpecId, timeFilter, userSelectedSortBy, isSelfExpert]
   );
 
   useEffect(() => {
@@ -920,7 +916,11 @@ export const ExpertListScreen: React.FC = () => {
 
         <View style={styles.listHeaderRow}>
           <Text style={styles.listCountText}>
-            Tìm thấy <Text style={styles.boldText}>{displayedExperts.length}</Text> chuyên gia
+            Tìm thấy{' '}
+            <Text style={styles.boldText}>
+              {Math.max(displayedExperts.length, totalItemsCount)}
+            </Text>{' '}
+            chuyên gia
           </Text>
           {sortBy && (
             <Text style={styles.listSortHintText}>
@@ -937,6 +937,7 @@ export const ExpertListScreen: React.FC = () => {
       keyword,
       handlePressExpert,
       displayedExperts.length,
+      totalItemsCount,
       sortBy,
       currentSortLabel,
     ]
@@ -1122,6 +1123,33 @@ export const ExpertListScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
+        {/* Đề xuất tìm kiếm nhanh từ danh mục Lĩnh vực đang hoạt động trên Backend */}
+        {specializations.length > 0 && !hasActiveFilters && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickRecommendScroll}
+            testID="expertQuickRecommendBar"
+          >
+            <View style={styles.quickRecommendTag}>
+              <Ionicons name="sparkles" size={12} color="#B45309" />
+              <Text style={styles.quickRecommendTagText}>Đề xuất:</Text>
+            </View>
+            {specializations.map((spec) => (
+              <TouchableOpacity
+                key={`quick-spec-${spec.id}`}
+                style={styles.quickRecommendChip}
+                onPress={() => setSelectedSpecId(spec.id)}
+                testID={`expertQuickSpecChip_${spec.id}`}
+              >
+                <Text style={styles.quickRecommendChipText} numberOfLines={1}>
+                  {spec.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+
         {/* Active Filters Bar */}
         {hasActiveFilters && (
           <View style={styles.activeFiltersRow}>
@@ -1206,11 +1234,37 @@ export const ExpertListScreen: React.FC = () => {
               <Ionicons name="search-outline" size={48} color="#CCCCCC" />
               <Text style={styles.emptyTitle}>Không tìm thấy chuyên gia phù hợp</Text>
               <Text style={styles.emptySubtitle}>
-                Vui lòng thử tìm với từ khóa khác hoặc bỏ bớt các bộ lọc tiêu chí.
+                {searchSuggestion?.message ||
+                  'Vui lòng thử tìm với từ khóa khác hoặc điều chỉnh lại các bộ lọc tiêu chí.'}
               </Text>
-              <TouchableOpacity style={styles.resetBtn} onPress={resetFilters}>
-                <Text style={styles.resetBtnText}>Xóa tất cả bộ lọc</Text>
-              </TouchableOpacity>
+
+              <View style={styles.emptySuggestionActions}>
+                {searchSuggestion?.suggestExpandTimeFilter && timeFilter !== 'All' && (
+                  <TouchableOpacity
+                    style={styles.suggestionActionBtn}
+                    onPress={() => setTimeFilter('All')}
+                    testID="expertSuggestExpandTimeBtn"
+                  >
+                    <Ionicons name="calendar-outline" size={14} color={theme.colors.primary} />
+                    <Text style={styles.suggestionActionText}>Mở rộng mọi thời gian</Text>
+                  </TouchableOpacity>
+                )}
+
+                {searchSuggestion?.aiAssistantCtaUrl ? (
+                  <TouchableOpacity
+                    style={styles.suggestionAiBtn}
+                    onPress={() => navigation.navigate('TaxChat')}
+                    testID="expertSuggestAskAiBtn"
+                  >
+                    <Ionicons name="sparkles-outline" size={14} color="#FFFFFF" />
+                    <Text style={styles.suggestionAiBtnText}>Hỏi Trợ lý Thuế AI</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity style={styles.resetBtn} onPress={resetFilters}>
+                  <Text style={styles.resetBtnText}>Xóa tất cả bộ lọc</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           }
           ListFooterComponent={
@@ -1521,6 +1575,38 @@ const styles = StyleSheet.create({
   filterDropdownTextActive: {
     color: '#FFFFFF',
     fontFamily: fonts.bodyBold,
+  },
+  quickRecommendScroll: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 2,
+    alignItems: 'center',
+    gap: 6,
+  },
+  quickRecommendTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingRight: 2,
+  },
+  quickRecommendTagText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: 11.5,
+    color: '#92400E',
+  },
+  quickRecommendChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    maxWidth: 220,
+  },
+  quickRecommendChipText: {
+    fontFamily: fonts.bodyMedium,
+    fontSize: 11.5,
+    color: '#78350F',
   },
 
   activeFiltersRow: {
@@ -2297,6 +2383,44 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
+  emptySuggestionActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 16,
+  },
+  suggestionActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  suggestionActionText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: 12,
+    color: theme.colors.primary,
+  },
+  suggestionAiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  suggestionAiBtnText: {
+    fontFamily: fonts.bodyBold,
+    fontSize: 12,
+    color: '#FFFFFF',
+  },
   resetBtn: {
     backgroundColor: '#FAF5EA',
     borderWidth: 1,
@@ -2304,7 +2428,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 8,
-    marginTop: 16,
   },
   resetBtnText: {
     fontFamily: fonts.bodyBold,

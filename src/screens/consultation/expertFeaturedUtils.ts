@@ -174,19 +174,21 @@ export function isSelfExpertProfile(
 }
 
 /**
- * Lọc danh sách Top chuyên gia đề xuất hiển thị trên bảng đỏ:
- * giữ nguyên thứ tự xếp hạng từ BE theo cấu hình Admin, chỉ bỏ bản thân mình và giới hạn maxCount.
+ * Lọc danh sách Top chuyên gia đề xuất hiển thị trên bảng đề xuất:
+ * giữ nguyên thứ tự xếp hạng và số lượng từ BE (theo TopFeaturedExpertsLimit của Admin),
+ * chỉ loại bỏ bản thân mình; chỉ cắt theo maxCount khi nơi gọi truyền giới hạn tường minh.
  */
 export function selectDisplayedFeaturedExperts(
   featuredItems: ExpertListItemResponse[],
   currentUser?: MinimalAuthUser | null,
-  maxCount = DEFAULT_FEATURED_COUNT
+  maxCount?: number
 ): ExpertListItemResponse[] {
   if (!Array.isArray(featuredItems) || featuredItems.length === 0) return [];
-  const limit = Math.max(1, maxCount);
-  return featuredItems
-    .filter((exp) => !isSelfExpertProfile(exp, currentUser))
-    .slice(0, limit);
+  const filtered = featuredItems.filter((exp) => !isSelfExpertProfile(exp, currentUser));
+  if (typeof maxCount === 'number' && maxCount > 0) {
+    return filtered.slice(0, maxCount);
+  }
+  return filtered;
 }
 
 /**

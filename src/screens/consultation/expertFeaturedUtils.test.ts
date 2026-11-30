@@ -130,6 +130,14 @@ describe('expertFeaturedUtils', () => {
       const displayed = selectDisplayedFeaturedExperts(items, { id: 'u-2', fullName: 'Expert 2' }, 6);
       expect(displayed.map((e) => e.id)).toEqual(['p-1', 'p-3', 'p-4', 'p-5', 'p-6', 'p-7']);
     });
+
+    it('displays all BE-returned featured experts without hardcoded cap when maxCount is omitted', () => {
+      const items = Array.from({ length: 10 }, (_, i) =>
+        makeExpert({ id: `p-${i + 1}`, userId: `u-${i + 1}`, fullName: `Expert ${i + 1}` })
+      );
+      const displayed = selectDisplayedFeaturedExperts(items, { id: 'u-99', fullName: 'Other' });
+      expect(displayed).toHaveLength(10);
+    });
   });
 
   describe('buildFeaturedListSignature', () => {
